@@ -1,100 +1,145 @@
-import React, { useState, useEffect } from 'react';
-import SetupForm from './components/SetupForm';
-import CameraScanner from './components/CameraScanner';
-import SafetyDashboard from './components/SafetyDashboard';
-import Loader from './components/ui/Loader';
-import { ContactInfo, AppState, AnalysisResult, GeoLocation } from './types';
-import { analyzeSafety } from './services/geminiService';
+import React, { lazy, Suspense, useEffect, useState } from "react";
+import CameraScanner from "./components/CameraScanner";
+import SetupForm from "./components/SetupForm";
+import Loader from "./components/ui/Loader";
+import { analyzeSafety } from "./services/geminiService";
+import {
+  AppState,
+  type AnalysisMeta,
+  type AnalysisResult,
+  type ContactInfo,
+  type GeoLocation,
+  type ScanHistoryEntry,
+} from "./types";
+
+const SafetyDashboard = lazy(() => import("./components/SafetyDashboard"));
+
+const CONTACT_KEY = "aurashield_contact";
+const HISTORY_KEY = "aurashield_scan_history";
 
 const App: React.FC = () => {
-  const [appState, setAppState] = useState<AppState>(AppState.SETUP);
-  const [contact, setContact] = useState<ContactInfo | null>(null);
-  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
-  const [location, setLocation] = useState<GeoLocation | null>(null);
-  const [locationStatus, setLocationStatus] = useState<string>('');
+  const [contact, setContact] = useState<ContactInfo | null>(() => {
+    try {
+      const saved = localStorage.getItem(CONTACT_KEY);
+      return saved ? (JSON.parse(saved) as ContactInfo) : null;
+    } catch {
+      return null;
+    }
+  });
 
-  // Setup geolocation watcher on mount if not in setup
+  const [appState, setAppState] = useState<AppState>(() =>
+    contact ? AppState.CAMERA : AppState.SETUP
+  );
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null);
+  const [scanError, setScanError] = useState<string>("");
+  const [location, setLocation] = useState<GeoLocation | null>(null);
+  const [locationStatus, setLocationStatus] = useState<string>("");
+  const [history, setHistory] = useState<ScanHistoryEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(HISTORY_KEY);
+      return saved ? (JSON.parse(saved) as ScanHistoryEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
   useEffect(() => {
     if (appState !== AppState.SETUP) {
-      if ('geolocation' in navigator) {
-         setLocationStatus('Acquiring Signal...');
-         const watchId = navigator.geolocation.watchPosition(
+      if ("geolocation" in navigator) {
+        setLocationStatus("Acquiring GPS...");
+        const watchId = navigator.geolocation.watchPosition(
           (position) => {
             setLocation({
               latitude: position.coords.latitude,
               longitude: position.coords.longitude,
-              timestamp: position.timestamp
+              timestamp: position.timestamp,
             });
-            setLocationStatus('GPS Locked');
+            setLocationStatus("GPS Locked");
           },
-          (error) => {
-            console.error("Geo Error", error);
-            setLocationStatus('GPS Signal Lost');
+          () => {
+            setLocationStatus("GPS Unavailable");
           }
         );
         return () => navigator.geolocation.clearWatch(watchId);
-      } else {
-        setLocationStatus('GPS Unavailable');
       }
+      setLocationStatus("GPS Unavailable");
     }
   }, [appState]);
 
   const handleSetupComplete = (info: ContactInfo) => {
     setContact(info);
+    localStorage.setItem(CONTACT_KEY, JSON.stringify(info));
     setAppState(AppState.CAMERA);
   };
 
-  const handleScan = async (base64Image: string) => {
+  const handleScan = async (base64Image: string, sceneHint?: string) => {
+    setScanError("");
     setAppState(AppState.ANALYZING);
-    
-    // Simulate Location Sharing Notification
-    if (contact && location) {
-      console.log(`Sending coordinates ${location.latitude}, ${location.longitude} to ${contact.name} (${contact.phone})`);
-      // In a real app, this would trigger an SMS/API call
-    }
 
     try {
-      const result = await analyzeSafety(base64Image);
+      const { result, meta } = await analyzeSafety(base64Image, sceneHint);
       setAnalysisResult(result);
-      setAppState(AppState.RESULTS);
-    } catch (error) {
-      console.error("Analysis failed", error);
-      // Revert to camera on critical failure logic could go here, 
-      // but analyzeSafety handles errors gracefully returning a fallback object.
-      setAppState(AppState.CAMERA); 
-    }
-  };
+      setAnalysisMeta(meta);
 
-  const handleRestart = () => {
-    setAnalysisResult(null);
-    setAppState(AppState.CAMERA);
+      const entry: ScanHistoryEntry = {
+        id: meta.frameHash + "-" + Date.now(),
+        timestamp: new Date().toISOString(),
+        result,
+        meta,
+      };
+      setHistory((prev) => {
+        const next = [entry, ...prev].slice(0, 12);
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+        return next;
+      });
+      setAppState(AppState.RESULTS);
+    } catch (err: any) {
+      setScanError(err?.message || "Safety scan failed. Please retry.");
+      setAppState(AppState.CAMERA);
+    }
   };
 
   return (
     <div className="relative w-full h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans">
-      
-      {/* Application States */}
+      {scanError && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 bg-red-950/90 border border-red-500 text-red-200 px-4 py-2 rounded-xl text-xs">
+          {scanError}
+        </div>
+      )}
+
       {appState === AppState.SETUP && (
-        <SetupForm onComplete={handleSetupComplete} />
+        <SetupForm initialContact={contact} onComplete={handleSetupComplete} />
       )}
 
       {appState === AppState.CAMERA && (
-        <CameraScanner 
-          onScan={handleScan} 
+        <CameraScanner
+          onScan={handleScan}
+          onEditContact={() => setAppState(AppState.SETUP)}
           locationStatus={locationStatus}
         />
       )}
 
-      {appState === AppState.ANALYZING && (
-        <Loader />
-      )}
+      {appState === AppState.ANALYZING && <Loader />}
 
       {appState === AppState.RESULTS && analysisResult && contact && (
-        <SafetyDashboard 
-          result={analysisResult} 
-          onRestart={handleRestart}
-          contactName={contact.name}
-        />
+        <Suspense fallback={<Loader />}>
+          <SafetyDashboard
+            result={analysisResult}
+            meta={analysisMeta}
+            contact={contact}
+            location={location}
+            history={history}
+            onSelectHistory={(entry) => {
+              setAnalysisResult(entry.result);
+              setAnalysisMeta(entry.meta);
+            }}
+            onRestart={() => {
+              setAnalysisResult(null);
+              setAppState(AppState.CAMERA);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

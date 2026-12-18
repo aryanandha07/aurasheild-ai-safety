@@ -1,98 +1,75 @@
-# 🛡️ AuraShield — AI-Powered Personal Safety Assistant
+# AuraShield — AI-Powered Personal Safety Command
 
-AuraShield is an AI-driven personal safety application that analyzes real-world environments using computer vision and provides instant risk assessments. Built using advanced multimodal AI, the app helps users stay aware of their surroundings and make safer decisions.
+> **An industry-ready multimodal personal safety platform featuring a server-side Gemini Vision AI gateway, SHA-256 frame deduplication caching, client-side image compression, live GPS SOS telemetry, and multi-stage Docker deployment.**
 
----
-
-## 🚀 Features
-
-- 📷 **Real-time Image Analysis**
-  - Scan surroundings using camera input
-  - Detect environmental and safety risks instantly
-
-- ⚠️ **AI Safety Assessment**
-  - SafeScore (0–100)
-  - Risk Level: Safe / Moderate / High / Critical
-
-- 🌍 **Environmental Insights**
-  - Crowd density detection
-  - Lighting condition analysis
-
-- 🧠 **Smart Threat Detection**
-  - Identifies potential hazards
-  - Suggests safer zones nearby
-
-- 📡 **Live Location Sharing**
-  - Share real-time location with trusted contacts
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Express](https://img.shields.io/badge/Express-4.21-000000?style=for-the-badge&logo=express&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
 ---
 
-## 🧩 Tech Stack
+## Interface Preview
 
-- AI Model: Google Gemini (Multimodal)
-- Frontend: Web/Mobile Interface
-- Backend: API-based architecture
-- Computer Vision + Structured Prompt Engineering
+![AuraShield Command Interface](docs/images/aurashield_home.png)
 
 ---
 
-## 🧠 How It Works
+## Architecture & Production Upgrades
 
-1. User captures or uploads an image
-2. Image is processed by AI model
-3. Structured prompt enforces:
-   - Risk scoring
-   - Threat identification
-   - Safety recommendations
-4. Results are displayed in real-time
+```mermaid
+flowchart LR
+    CLIENT["React 19 + Tailwind v4 SPA<br/>Camera / Photo Upload / Sample Scenes<br/>Client-side JPEG Compression"] -->|"POST /api/analyze<br/>POST /api/sos"| API["Express 4 AI Gateway<br/>Rate Limiter + Security Headers"]
+    API -->|"SHA-256 Frame Hash<br/>LRU + 10m TTL Cache"| CACHE["TtlCache&lt;AnalysisResult&gt;<br/>Zero Duplicate Inference"]
+    API -->|"Server-Side Secret<br/>Structured JSON Schema"| GEMINI["Google Gemini 2.5 Flash<br/>(with Scenario Fallback)"]
+```
 
----
-
-## 📊 Example Output
-
-- **SafeScore:** 72  
-- **Risk Level:** Moderate  
-- **Environmental Factors:** Low lighting, medium crowd  
-- **Threats:** Isolated area, poor visibility  
-- **Recommendations:** Move to well-lit area
+### Key Engineering Improvements
+- **Zero Client-Side Secret Exposure**: Moved `GEMINI_API_KEY` out of the browser Vite bundle (`vite.config.ts`) into a dedicated Express AI gateway (`server/app.ts`, `server/services/safetyAnalyzer.ts`).
+- **SHA-256 Frame Caching & Image Compression**: Client-side canvas resizing (`utils/imageUtils.ts`, max `1024px` JPEG) shrinks payloads before upload, while server-side SHA-256 frame hashing + `TtlCache` eliminates duplicate Gemini inference calls.
+- **Hardware & UX Resilience (`components/CameraScanner.tsx`)**: Fixed `MediaStream` cleanup leaks, added photo upload + 3 instant sample scenarios (*Dim Alley*, *Transit*, *Campus*) when camera access is unavailable, and persisted scan history in `localStorage`.
+- **Actionable SOS Telemetry (`POST /api/sos`)**: Logs emergency dispatches with alert IDs, risk telemetry, and Google Maps GPS pins alongside one-click `tel:` dialing.
+- **Self-Contained Production Bundle & CI**: Removed CDN Tailwind & `importmap`, code-split `SafetyDashboard`, added automated tests (`tests/server.test.ts`), multi-stage `Dockerfile`, `render.yaml`, and GitHub Actions CI.
 
 ---
 
-## 🎯 Use Cases
+## Quickstart
 
-- Night-time travel safety
-- Solo commuting
-- Unknown location awareness
-- Emergency preparedness
+### 1. Local Development
+```bash
+git clone https://github.com/aryanandha07/aurasheild-ai-safety.git
+cd aurasheild-ai-safety
+npm install
+cp .env.example .env   # Optional: add GEMINI_API_KEY for live Gemini vision analysis
+npm run dev
+```
+Open **http://localhost:4000**. Without `GEMINI_API_KEY`, the server runs cleanly in deterministic simulation mode so all scan, upload, and SOS flows work out of the box.
+
+### 2. Verify Typecheck, Tests & Production Build
+```bash
+npm run lint
+npm test
+npm run build
+npm start
+```
+
+### 3. Docker / Render Deployment
+```bash
+docker compose up --build -d
+```
+Or deploy directly on [Render](https://render.com/) using the included [render.yaml](render.yaml) Blueprint (Docker runtime, `/api/health` check).
 
 ---
 
-## ⚠️ Disclaimer
+## API Reference
 
-AuraShield provides AI-generated insights and should not replace real-world judgment or emergency services.
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Service status, uptime, Gemini status, and SHA-256 frame cache stats |
+| `POST` | `/api/analyze` | Validates MIME/size/base64, deduplicates by SHA-256, and returns structured safety assessment |
+| `POST` | `/api/sos` | Logs emergency guardian dispatch with GPS coordinates and Google Maps URL |
 
 ---
 
-## 👨‍💻 Author
-
-Developed as an AI-powered safety solution project.
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
-
-# Run and deploy your AI Studio app
-
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/drive/1BXYZtlp681r8X6eUZPyv9_nETdOkJMid
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Disclaimer
+AuraShield provides AI-assisted situational awareness and does not replace human judgment or local emergency services.
